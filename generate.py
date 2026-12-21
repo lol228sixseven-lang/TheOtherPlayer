@@ -256,6 +256,266 @@ function("test", [
 # ====================================
 # СБОРКА JAR
 # ====================================
+# ====================================
+# THE OTHER PLAYER
+# ОБНОВЛЕНИЕ 0.2 - НАБЛЮДАТЕЛЬ
+# ====================================
+
+
+# ====================================
+# АВТОМАТИЧЕСКАЯ ПРОВЕРКА ВЗГЛЯДА
+# ====================================
+
+write_json(
+    "data/minecraft/tags/function/tick.json",
+    {
+        "replace": False,
+        "values": [
+            "otherplayer:watcher/tick"
+        ]
+    }
+)
+
+
+# ====================================
+# ЗАГРУЗКА СИСТЕМЫ
+# ====================================
+
+function("load", [
+    "scoreboard objectives add op_horror dummy",
+    "scoreboard objectives add op_watcher dummy",
+    "scoreboard objectives add op_lifetime dummy",
+
+    "scoreboard players set #timer op_watcher 0",
+
+    "schedule function otherplayer:check 30s replace"
+])
+
+
+# ====================================
+# ПРОВЕРКА ПРЯМОГО ВЗГЛЯДА
+# ====================================
+
+write_json(
+    "data/otherplayer/predicate/looking_at_watcher.json",
+    {
+        "condition": "minecraft:entity_properties",
+        "entity": "this",
+        "predicate": {
+            "type_specific": {
+                "type": "minecraft:player",
+                "looking_at": {
+                    "type": "minecraft:enderman",
+                    "nbt": "{Tags:[\"op_watcher\"]}"
+                }
+            }
+        }
+    }
+)
+
+
+# ====================================
+# ПРОВЕРКА НОЧИ
+# ====================================
+
+write_json(
+    "data/otherplayer/predicate/night.json",
+    {
+        "condition": "minecraft:time_check",
+        "value": {
+            "min": 13000,
+            "max": 23000
+        },
+        "period": 24000
+    }
+)
+
+
+# ====================================
+# ГЛАВНЫЙ ЦИКЛ НАБЛЮДАТЕЛЯ
+# ====================================
+
+function("watcher/tick", [
+
+    # Таймер появления
+
+    "scoreboard players add #timer op_watcher 1",
+
+    # Попытка появления каждые 60 секунд
+
+    "execute if score #timer op_watcher matches 1200.. run function otherplayer:watcher/check_spawn",
+
+    # Время существования монстра
+
+    "scoreboard players add @e[type=minecraft:enderman,tag=op_watcher] op_lifetime 1",
+
+    # Проверка взгляда игрока
+
+    "execute as @a[gamemode=!spectator] at @s if dimension minecraft:overworld if entity @e[type=minecraft:enderman,tag=op_watcher,distance=..48,limit=1] if predicate otherplayer:looking_at_watcher run function otherplayer:watcher/detected",
+
+    # Удаление через 3 минуты
+
+    "execute as @e[type=minecraft:enderman,tag=op_watcher,scores={op_lifetime=3600..}] at @s run function otherplayer:watcher/remove"
+])
+
+
+# ====================================
+# ПРОВЕРКА ПОЯВЛЕНИЯ
+# ====================================
+
+function("watcher/check_spawn", [
+
+    "scoreboard players set #timer op_watcher 0",
+
+    # Случайное число от 1 до 100
+
+    "execute store result score #chance op_watcher run random value 1..100",
+
+    # Шанс появления 45 процентов
+
+    "execute in minecraft:overworld if predicate otherplayer:night if score #chance op_watcher matches 1..45 unless entity @e[type=minecraft:enderman,tag=op_watcher] as @a[gamemode=!spectator,sort=random,limit=1] at @s if dimension minecraft:overworld run function otherplayer:watcher/spawn"
+])
+
+
+# ====================================
+# ВЫБОР МЕСТА ПОЯВЛЕНИЯ
+# ====================================
+
+function("watcher/spawn", [
+
+    "execute store result score #side op_watcher run random value 1..4",
+
+    # Слева позади игрока
+
+    "execute if score #side op_watcher matches 1 rotated ~ 0 positioned ^12 ^ ^-12 run function otherplayer:watcher/place",
+
+    # Справа позади игрока
+
+    "execute if score #side op_watcher matches 2 rotated ~ 0 positioned ^-12 ^ ^-12 run function otherplayer:watcher/place",
+
+    # Далеко слева
+
+    "execute if score #side op_watcher matches 3 rotated ~ 0 positioned ^16 ^ ^-6 run function otherplayer:watcher/place",
+
+    # Далеко справа
+
+    "execute if score #side op_watcher matches 4 rotated ~ 0 positioned ^-16 ^ ^-6 run function otherplayer:watcher/place"
+])
+
+
+# ====================================
+# ПОИСК ПОВЕРХНОСТИ
+# ====================================
+
+function("watcher/place", [
+
+    "execute positioned over motion_blocking_no_leaves if block ~ ~ ~ minecraft:air if block ~ ~1 ~ minecraft:air if block ~ ~2 ~ minecraft:air unless block ~ ~-1 ~ minecraft:water unless block ~ ~-1 ~ minecraft:lava run function otherplayer:watcher/create"
+])
+
+
+# ====================================
+# СОЗДАНИЕ НАБЛЮДАТЕЛЯ
+# ====================================
+
+function("watcher/create", [
+
+    'summon minecraft:enderman ~ ~ ~ {Tags:["op_watcher","op_new_watcher"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,CanPickUpLoot:0b}',
+
+    # Поворачивается к игроку
+
+    "execute as @e[type=minecraft:enderman,tag=op_new_watcher,distance=..3,limit=1] at @s run tp @s ~ ~ ~ facing entity @p eyes",
+
+    # Обнуление времени жизни
+
+    "scoreboard players set @e[type=minecraft:enderman,tag=op_new_watcher,distance=..3] op_lifetime 0",
+
+    "tag @e[type=minecraft:enderman,tag=op_new_watcher,distance=..3] remove op_new_watcher"
+])
+
+
+# ====================================
+# ИГРОК ЗАМЕТИЛ НАБЛЮДАТЕЛЯ
+# ====================================
+
+function("watcher/detected", [
+
+    # Слепота на 5 секунд
+
+    "effect give @s minecraft:blindness 5 0 true",
+
+    # Страшный звук
+
+    "playsound minecraft:entity.enderman.stare ambient @s ~ ~ ~ 0.55 0.65",
+
+    # Сердцебиение
+
+    "playsound minecraft:entity.warden.heartbeat ambient @s ~ ~ ~ 0.65 0.8",
+
+    # Немедленное исчезновение
+
+    "execute as @e[type=minecraft:enderman,tag=op_watcher,distance=..48,sort=nearest,limit=1] at @s run function otherplayer:watcher/remove",
+
+    # Сброс таймера появления
+
+    "scoreboard players set #timer op_watcher 0"
+])
+
+
+# ====================================
+# ИСЧЕЗНОВЕНИЕ НАБЛЮДАТЕЛЯ
+# ====================================
+
+function("watcher/remove", [
+
+    # Перемещение за пределы мира,
+    # чтобы не было видно красной анимации смерти
+
+    "tp @s ~ -200 ~",
+
+    "kill @s"
+])
+
+
+# ====================================
+# ТЕСТОВЫЙ ВЫЗОВ НАБЛЮДАТЕЛЯ
+# ====================================
+
+function("watcher/test", [
+
+    "execute as @e[type=minecraft:enderman,tag=op_watcher] at @s run function otherplayer:watcher/remove",
+
+    "execute at @s rotated ~ 0 positioned ^5 ^ ^-10 run function otherplayer:watcher/create",
+
+    "scoreboard players set #timer op_watcher 0",
+
+    'tellraw @s {"text":"[TEST] Он уже позади тебя.","color":"dark_red"}'
+])
+
+
+# ====================================
+# ПРИНУДИТЕЛЬНОЕ УДАЛЕНИЕ
+# ====================================
+
+function("watcher/clear", [
+
+    "execute as @e[type=minecraft:enderman,tag=op_watcher] at @s run function otherplayer:watcher/remove",
+
+    "scoreboard players set #timer op_watcher 0",
+
+    'tellraw @s {"text":"Наблюдатель удалён.","color":"gray"}'
+])
+
+
+# ====================================
+# ПРОВЕРКА ПРИСУТСТВИЯ
+# ====================================
+
+function("watcher/status", [
+
+    'execute if entity @e[type=minecraft:enderman,tag=op_watcher] run tellraw @s {"text":"ОН ЗДЕСЬ.","color":"dark_red","bold":true}',
+
+    'execute unless entity @e[type=minecraft:enderman,tag=op_watcher] run tellraw @s {"text":"Сейчас ты один...","color":"gray"}'
+])
 
 jar_path = OUTPUT / f"TheOtherPlayer-{VERSION}.jar"
 
