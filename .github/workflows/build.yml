@@ -1,0 +1,41 @@
+name: Build The Other Player
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate horror mod
+        run: python generate.py
+
+      - name: Check generated files
+        run: |
+          ls -lah build
+          python -m zipfile -t build/TheOtherPlayer-0.1.0.jar
+
+      - name: Upload Minecraft Mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheOtherPlayer-Fabric-1.21.11
+          path: build/*.jar
+          if-no-files-found: error
+          retention-days: 30
